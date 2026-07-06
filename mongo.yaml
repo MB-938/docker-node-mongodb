@@ -4,6 +4,9 @@ services:
     image: <NEXUS_HOST>:8083/my-app:1.0
     ports:
      - 3000:3000
+    depends_on:
+      mongodb:
+        condition: service_healthy
   mongodb:
     image: mongo
     ports:
@@ -13,6 +16,11 @@ services:
       - MONGO_INITDB_ROOT_PASSWORD=password
     volumes:
       - mongo-data:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh admin -u admin -p password --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
   mongo-express:
     image: mongo-express
     restart: always

@@ -41,6 +41,7 @@ flowchart LR
 - Data persistence across container restarts via a named volume, as opposed to ephemeral container storage
 - Environment-variable-driven configuration (Mongo credentials, connection URL) so the same image runs identically in different environments
 - Building and pushing an image to a private registry as part of a repeatable workflow
+- Gating container startup order on an actual readiness check (`healthcheck` + `depends_on: condition: service_healthy`), not just container-exists ordering
 
 ## Key technical decisions
 
@@ -49,16 +50,15 @@ flowchart LR
 | Named volume (`mongo-data`) instead of a bind mount | Portable across hosts; Docker manages the storage location rather than depending on a specific host path. |
 | Dedicated Compose network instead of the default bridge | Keeps service discovery explicit and scoped to this application's containers. |
 | Credentials via environment variables, not hardcoded in `server.js` | The same image can run against different Mongo instances/credentials without a rebuild. |
+| `healthcheck` on MongoDB + `depends_on: condition: service_healthy` on the app | Without it, Compose starts `my-app` as soon as the MongoDB *container* exists, not once MongoDB is actually accepting connections — a race condition that intermittently fails the app's first requests. |
 
 ## Limitations
 
 - MongoDB credentials are set as plain environment variables in `mongo.yaml` — acceptable for a local/demo setup, not for production (would need a secrets manager or Docker secrets).
-- No health checks defined on the Compose services — a crashed MongoDB container isn't automatically detected.
 - Single-node MongoDB, no replication — this project is about container orchestration, not database availability (see `kubernetes-lke-springboot` for a replicated setup).
 
 ## Roadmap
 
-- [ ] Add Compose `healthcheck` blocks on `mongodb` and `my-app`
 - [ ] Move credentials to a `.env` file (git-ignored) with a committed `.env.example`
 
 ---
