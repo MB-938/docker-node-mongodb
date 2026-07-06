@@ -52,10 +52,44 @@ flowchart LR
 | Credentials via environment variables, not hardcoded in `server.js` | The same image can run against different Mongo instances/credentials without a rebuild. |
 | `healthcheck` on MongoDB + `depends_on: condition: service_healthy` on the app | Without it, Compose starts `my-app` as soon as the MongoDB *container* exists, not once MongoDB is actually accepting connections — a race condition that intermittently fails the app's first requests. |
 
+## Pushing to a private registry (Nexus)
+
+The app image is built and pushed to a self-hosted Nexus Docker registry rather than Docker Hub:
+
+1. **Docker Hosted repository** created in Nexus, HTTP connector on a dedicated port, with **Docker Bearer Token Realm** enabled (`Security → Realms`) so `docker login` issues a real auth token instead of relying on anonymous access.
+2. **Insecure registry allowlisting** — Docker only trusts HTTPS registries by default. Since this Nexus instance runs over plain HTTP, the registry has to be explicitly allowlisted in `/etc/docker/daemon.json` (or Docker Desktop's Engine settings):
+   ```json
+   { "insecure-registries": ["<registry-host>:<port>"] }
+   ```
+3. **Tag, push, verify**:
+   ```bash
+   docker login <registry-host>:<port>
+   docker tag my-app:1.0 <registry-host>:<port>/my-app:1.0
+   docker push <registry-host>:<port>/my-app:1.0
+   curl -u <user>:<password> 'http://<registry-host>:<port>/service/rest/v1/components?repository=<repo-name>'
+   ```
+
+**Bonus — Nexus itself as a container, not a manual install:**
+
+| | Manual install | Docker container |
+|---|---|---|
+| Time to stand up | Long (Java, config, systemd…) | One `docker run` |
+| OS user setup | Manual (`useradd nexus`, permissions) | Baked into the image (`USER nexus`) |
+| Portability | Tied to the host OS config | Runs anywhere Docker is available |
+| Updates | Manual process | `docker pull` new tag + restart |
+
+```bash
+docker volume create --name nexus-data
+docker run -d -p 8081:8081 --name nexus -v nexus-data:/nexus-data sonatype/nexus3
+```
+
+The named volume (`nexus-data`) keeps Nexus's data across container restarts and recreations — the same persistence principle as `mongo-data` above, applied to the registry itself.
+
 ## Limitations
 
 - MongoDB credentials are set as plain environment variables in `mongo.yaml` — acceptable for a local/demo setup, not for production (would need a secrets manager or Docker secrets).
 - Single-node MongoDB, no replication — this project is about container orchestration, not database availability (see `kubernetes-lke-springboot` for a replicated setup).
+- The Nexus registry above runs over plain HTTP with an allowlisted "insecure registry" — fine for a private lab network, not for a registry exposed beyond it.
 
 ## Roadmap
 
