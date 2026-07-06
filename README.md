@@ -1,12 +1,8 @@
 # Docker Node.js MongoDB
 
-> **FR** — Application Node.js containerisée avec Docker, connectée à MongoDB et MongoDB Express via Docker Compose. Démontre la gestion des réseaux Docker, des variables d'environnement et des volumes persistants.
+> **FR** — API Node.js de profil utilisateur, connectée à MongoDB, orchestrée avec Docker Compose. Démontre la gestion des réseaux Docker, des variables d'environnement et des volumes persistants.
 >
-> **EN** — Containerized Node.js application connected to MongoDB and MongoDB Express via Docker Compose. Demonstrates Docker networking, environment variables, and persistent volumes.
-
----
-
-## Stack
+> **EN** — Node.js user-profile API backed by MongoDB, orchestrated with Docker Compose. Demonstrates Docker networking, environment variables, and persistent volumes.
 
 ![Node.js](https://img.shields.io/badge/Node.js-20-green?logo=nodedotjs)
 ![MongoDB](https://img.shields.io/badge/MongoDB-latest-green?logo=mongodb)
@@ -14,9 +10,60 @@
 
 ---
 
-## FR — Description
+## Problem
 
-Ce projet illustre comment containeriser une application web et la connecter à une base de données MongoDB, le tout orchestré avec Docker Compose.
+A multi-container application needs its pieces to find each other, keep data across restarts, and expose an admin view — without any of that being hardcoded to "localhost." Get the networking or the volume wrong and you either lose data on every restart or end up with containers that can't resolve each other by name.
+
+## Solution
+
+A small Express API stores and serves a user profile (read/update, plus a profile picture endpoint) backed by MongoDB. Three containers — the app, MongoDB, and Mongo Express (an admin UI) — are wired together with Docker Compose: a dedicated network for service-name resolution, a named volume so MongoDB data survives container restarts, and credentials passed as environment variables rather than hardcoded in the application.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Network["Docker network"]
+        APP["my-app\nNode.js — port 3000"]
+        DB[("mongodb\nport 27017")]
+        UI["mongo-express\nport 8081"]
+    end
+    VOL[("mongo-data\nnamed volume")]
+
+    Client -->|"GET /, /get-profile\nPOST /update-profile"| APP
+    APP -->|"service-name DNS: mongodb"| DB
+    UI -->|"admin UI"| DB
+    DB --> VOL
+```
+
+## Skills demonstrated
+
+- Docker Compose service networking: containers addressing each other by service name rather than IP or `localhost`
+- Data persistence across container restarts via a named volume, as opposed to ephemeral container storage
+- Environment-variable-driven configuration (Mongo credentials, connection URL) so the same image runs identically in different environments
+- Building and pushing an image to a private registry as part of a repeatable workflow
+
+## Key technical decisions
+
+| Decision | Why |
+|---|---|
+| Named volume (`mongo-data`) instead of a bind mount | Portable across hosts; Docker manages the storage location rather than depending on a specific host path. |
+| Dedicated Compose network instead of the default bridge | Keeps service discovery explicit and scoped to this application's containers. |
+| Credentials via environment variables, not hardcoded in `server.js` | The same image can run against different Mongo instances/credentials without a rebuild. |
+
+## Limitations
+
+- MongoDB credentials are set as plain environment variables in `mongo.yaml` — acceptable for a local/demo setup, not for production (would need a secrets manager or Docker secrets).
+- No health checks defined on the Compose services — a crashed MongoDB container isn't automatically detected.
+- Single-node MongoDB, no replication — this project is about container orchestration, not database availability (see `kubernetes-lke-springboot` for a replicated setup).
+
+## Roadmap
+
+- [ ] Add Compose `healthcheck` blocks on `mongodb` and `my-app`
+- [ ] Move credentials to a `.env` file (git-ignored) with a committed `.env.example`
+
+---
+
+## FR — Description
 
 - Écriture d'un `Dockerfile` pour l'application Node.js (image `node:20-alpine`)
 - Passage des credentials MongoDB via des variables d'environnement Docker
@@ -28,8 +75,6 @@ Ce projet illustre comment containeriser une application web et la connecter à 
 
 ## EN — Description
 
-This project illustrates how to containerize a web application and connect it to a MongoDB database, all orchestrated with Docker Compose.
-
 - Writing a `Dockerfile` for the Node.js application (`node:20-alpine`)
 - Passing MongoDB credentials via Docker environment variables
 - Connecting containers via a Docker network (`mongo-network`)
@@ -40,26 +85,17 @@ This project illustrates how to containerize a web application and connect it to
 
 ---
 
-## Architecture
+## Prerequisites
 
-```
-┌─────────────────────────────────────────────────┐
-│                  Docker Network                  │
-│                                                  │
-│  ┌──────────────┐    ┌──────────────────────┐   │
-│  │  my-app      │    │  mongodb             │   │
-│  │  Node.js     │───▶│  port 27017          │   │
-│  │  port 3000   │    │  volume: mongo-data  │   │
-│  └──────────────┘    └──────────────────────┘   │
-│                              │                   │
-│                      ┌───────────────┐           │
-│                      │ mongo-express │           │
-│                      │  port 8081   │           │
-│                      └───────────────┘           │
-└─────────────────────────────────────────────────┘
-```
+- Docker and Docker Compose
 
----
+## Usage
+
+```bash
+docker compose -f mongo.yaml up
+# app:            http://localhost:3000
+# mongo-express:  http://localhost:8081
+```
 
 ## Project Structure
 
@@ -67,7 +103,8 @@ This project illustrates how to containerize a web application and connect it to
 .
 ├── Dockerfile          # Node.js app image (node:20-alpine)
 ├── mongo.yaml          # Docker Compose (app + MongoDB + Mongo Express)
-├── app/
-│   ├── server.js       # Node.js application
-│   └── package.json
+└── app/
+    ├── server.js       # Express API — profile read/update, profile picture
+    ├── index.html
+    └── package.json
 ```
